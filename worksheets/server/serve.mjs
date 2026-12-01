@@ -11,6 +11,7 @@
 
 import http from "node:http";
 import fs from "node:fs/promises";
+import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +23,16 @@ const MAX_WRITE = 2 * 1024 * 1024;
 // The live site (devindi.in) runs the app and reads the folder through this server.
 // Only these origins may read responses or send writes (writes need a preflight).
 const ALLOWED_ORIGINS = new Set(["https://devindi.in", "https://www.devindi.in"]);
+
+// When run hidden by start-hidden.vbs there is no console, so record what killed the
+// server in server-errors.log (the script restarts it after any non-zero exit).
+const ERROR_LOG = path.join(path.dirname(fileURLToPath(import.meta.url)), "server-errors.log");
+function logFatal(kind, err) {
+  try { appendFileSync(ERROR_LOG, `${new Date().toISOString()}  ${kind}: ${err?.stack || err}\n`); } catch {}
+  process.exit(1);
+}
+process.on("uncaughtException", (e) => logFatal("uncaught exception", e));
+process.on("unhandledRejection", (e) => logFatal("unhandled rejection", e));
 
 function corsHeaders(req) {
   const origin = req.headers.origin;

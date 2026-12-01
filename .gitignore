@@ -4,3 +4,6 @@ worksheets/skills/*.zip
 
 # Private drafts (emails, attachments): never committed or published
 outbox/
+
+# Class Manager server logs
+worksheets/server/*.log
