@@ -33,7 +33,7 @@
   table.orders .mono-s{font-family:var(--mono);font-size:12px;color:var(--faint);}
   .st{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap;}
   .st.paid,.st.ok,.st.active{background:var(--ink);color:var(--paper);border-color:var(--ink);}
-  .st.refunded,.st.disabled,.st.error{border-style:dashed;border-color:var(--ink);}
+  .st.refunded,.st.chargeback,.st.disabled,.st.error{border-style:dashed;border-color:var(--ink);}
   .st.test{color:var(--faint);}
   .events{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink);}
   .events li{display:grid;grid-template-columns:150px 110px 1fr;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--mute);}
@@ -58,7 +58,7 @@
   <section class="legal-hero">
     <p class="label crumbs"><a href="dashboard.html">Admin</a><span>/</span><b>Orders</b></p>
     <h1>Orders &amp; <em>refunds</em></h1>
-    <p class="lede">A private copy of every Lemon Squeezy purchase. When an order is fully refunded, its license key is disabled automatically and the step is logged below. Refund from the Lemon Squeezy dashboard; this page updates on its own.</p>
+    <p class="lede">A private copy of every Dodo Payments purchase. When an order is fully refunded (or a chargeback is lost), its license key is disabled automatically and the step is logged below. Refund from the Dodo dashboard; this page updates on its own.</p>
   </section>
 
   <form class="unlock" id="unlock">
@@ -74,14 +74,14 @@
     <div class="stats4" id="stats"></div>
 
     <div class="toolbar">
-      <input type="search" id="q" placeholder="Search name, email or order number">
+      <input type="search" id="q" placeholder="Search name, email or order ID">
       <select id="mode">
         <option value="all">Live and test</option>
         <option value="live">Live only</option>
         <option value="test">Test only</option>
       </select>
       <button class="btn ghost" id="refreshBtn" type="button">Refresh</button>
-      <button class="btn ghost" id="syncBtn" type="button" title="Copy every order and key from Lemon Squeezy, in case a notification was missed">Sync from Lemon Squeezy</button>
+      <button class="btn ghost" id="syncBtn" type="button" title="Copy every order, refund and key from Dodo, in case a notification was missed">Sync from Dodo</button>
       <button class="btn ghost" id="csvBtn" type="button">Export CSV</button>
     </div>
     <p class="note" id="note"></p>
@@ -190,41 +190,45 @@
     const mode = $('mode').value;
     return data.orders.filter((o) =>
       (mode === 'all' || (mode === 'test') === !!o.test_mode) &&
-      (!q || [o.customer_name, o.customer_email, o.order_number, o.identifier].some((v) => String(v ?? '').toLowerCase().includes(q))));
+      (!q || [o.customer_name, o.customer_email, o.order_id].some((v) => String(v ?? '').toLowerCase().includes(q))));
   }
 
-  function keysFor(orderId) { return data.keys.filter((k) => k.ls_order_id === orderId); }
+  function keysFor(orderId) { return data.keys.filter((k) => k.order_id === orderId); }
 
   function render() {
     const orders = visibleOrders();
-    // Totals in US dollars (Lemon Squeezy gives every order a USD value).
-    let gross = 0, refundedUsd = 0, refunds = 0, sales = 0;
+    // Totals in the currency Dodo pays you in (settlement); orders without a settlement
+    // amount yet (e.g. only seen through Sync) count their price instead, if it's the same currency.
+    const payCur = (orders.find((o) => o.settlement_currency) || {}).settlement_currency || 'INR';
+    const worth = (o) => o.settlement_amount != null && (o.settlement_currency || payCur) === payCur ? o.settlement_amount
+      : (o.currency === payCur ? (o.total || 0) : 0);
+    let gross = 0, refunded = 0, refunds = 0, sales = 0;
     for (const o of orders) {
-      if (['paid', 'refunded', 'partial_refund'].includes(o.status)) { sales++; gross += o.total_usd || 0; }
-      if (o.status === 'refunded') { refunds++; refundedUsd += o.total_usd || 0; }
-      if (o.status === 'partial_refund' && o.total) { refunds++; refundedUsd += Math.round((o.total_usd || 0) * (o.refunded_amount || 0) / o.total); }
+      if (['paid', 'refunded', 'partial_refund', 'chargeback'].includes(o.status)) { sales++; gross += worth(o); }
+      if (o.status === 'refunded' || o.status === 'chargeback') { refunds++; refunded += worth(o); }
+      if (o.status === 'partial_refund' && o.total) { refunds++; refunded += Math.round(worth(o) * (o.refunded_amount || 0) / o.total); }
     }
     $('stats').innerHTML = [
       ['Sales', String(sales)],
-      ['Gross (USD)', money(gross, 'USD')],
+      [`Gross (${payCur})`, money(gross, payCur)],
       ['Refunds', String(refunds)],
-      ['Net of refunds', money(gross - refundedUsd, 'USD')],
+      ['Net of refunds', money(gross - refunded, payCur)],
     ].map(([l, n]) => `<div><p class="label">${l}</p><div class="n">${n}</div></div>`).join('');
 
     $('rows').innerHTML = orders.length ? orders.map((o) => {
-      const keys = keysFor(o.ls_order_id);
+      const keys = keysFor(o.order_id);
       const keyHtml = keys.length ? keys.map((k) => {
         const st = k.disabled ? 'disabled' : (k.status || '');
-        return `<div><span class="mono-s">${esc(k.key_short || k.ls_key_id)}</span><br><span class="st ${esc(st)}">${esc(st)}</span>`
+        return `<div><span class="mono-s">${esc(k.key_short || k.key_id)}</span><br><span class="st ${esc(st)}">${esc(st)}</span>`
           + ` <span class="mono-s">${k.instances_count ?? 0}/${k.activation_limit ?? '∞'} PCs</span></div>`;
       }).join('') : '<span class="mono-s">—</span>';
-      const status = o.status === 'partial_refund' ? 'partly refunded' : o.status;
+      const status = o.status === 'partial_refund' ? 'partly refunded' : o.status === 'chargeback' ? 'chargeback lost' : o.status;
       return `<tr>
         <td>${esc(when(o.created_at))}</td>
-        <td>#${esc(o.order_number ?? o.ls_order_id)}${o.test_mode ? ' <span class="st test">test</span>' : ''}<br><span class="mono-s">${esc(o.product_name || '')}</span></td>
+        <td><span class="mono-s">${esc(o.order_id)}</span>${o.test_mode ? ' <span class="st test">test</span>' : ''}<br><span class="mono-s">${esc(o.product_name || o.product_id || '')}</span></td>
         <td class="who"><b>${esc(o.customer_name || '—')}</b><a href="mailto:${esc(o.customer_email || '')}">${esc(o.customer_email || '')}</a></td>
         <td>${money(o.total, o.currency)}${o.refunded_amount ? `<br><span class="mono-s">refunded ${money(o.refunded_amount, o.currency)}</span>` : ''}</td>
-        <td><span class="st ${esc(o.status)}">${esc(status)}</span>${o.refunded_at ? `<br><span class="mono-s">${esc(when(o.refunded_at))}</span>` : ''}${o.receipt_url ? `<br><a class="mono-s" href="${esc(o.receipt_url)}" target="_blank" rel="noopener">receipt</a>` : ''}</td>
+        <td><span class="st ${esc(o.status)}">${esc(status)}</span>${o.refunded_at ? `<br><span class="mono-s">${esc(when(o.refunded_at))}</span>` : ''}</td>
         <td>${keyHtml}</td>
       </tr>`;
     }).join('') : `<tr><td colspan="6" class="empty">${data.orders.length ? 'No orders match.' : 'No orders yet. They appear here as soon as someone buys (test purchases included).'}</td></tr>`;
@@ -236,11 +240,11 @@
   }
 
   $('csvBtn').addEventListener('click', () => {
-    const cols = ['created_at', 'order_number', 'test_mode', 'status', 'customer_name', 'customer_email', 'product_name',
-                  'currency', 'total', 'tax', 'total_usd', 'refunded_amount', 'refunded_at', 'license_keys'];
+    const cols = ['created_at', 'order_id', 'test_mode', 'status', 'customer_name', 'customer_email', 'product_id',
+                  'currency', 'total', 'tax', 'settlement_currency', 'settlement_amount', 'refunded_amount', 'refunded_at', 'license_keys'];
     const cell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const lines = [cols.join(',')].concat(visibleOrders().map((o) => cols.map((c) => c === 'license_keys'
-      ? cell(keysFor(o.ls_order_id).map((k) => `${k.key_short} (${k.disabled ? 'disabled' : k.status})`).join('; '))
+      ? cell(keysFor(o.order_id).map((k) => `${k.key_short} (${k.disabled ? 'disabled' : k.status})`).join('; '))
       : cell(o[c])).join(',')));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));

@@ -6,13 +6,13 @@
 // server, where a visitor can't skip the check.
 //
 //   POST { email, password, action: "list" }  -> orders, license keys and recent events
-//   POST { email, password, action: "sync" }  -> first copies every order and key from
-//                                               Lemon Squeezy (fills gaps), then lists
+//   POST { email, password, action: "sync" }  -> first copies every order, refund and key
+//                                               from Dodo Payments (fills gaps), then lists
 //
 // Self-contained (no imports) so it can be pasted into the Supabase dashboard editor.
 // Secrets (Supabase -> Edge Functions -> Secrets):
 //   ADMIN_LOGIN_HASH  the EXPECTED_HASH value from admin/index.html
-//   LEMON_API_KEY     only needed for "sync"
+//   DODO_API_KEY_TEST / DODO_API_KEY_LIVE   only needed for "sync" (each mode with a key is synced)
 //   ADMIN_ORIGINS     optional; comma-separated sites allowed to call this
 //                     (default: https://devindi.in, https://www.devindi.in, http://localhost:8743)
 // "Verify JWT" must be OFF for this function (it does its own check).
@@ -25,7 +25,8 @@ export interface Deps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-const LS_API = "https://api.lemonsqueezy.com/v1";
+const DODO_API = { live: "https://live.dodopayments.com", test: "https://test.dodopayments.com" } as const;
+type Mode = keyof typeof DODO_API;
 const DEFAULT_ORIGINS = "https://devindi.in,https://www.devindi.in,http://localhost:8743";
 
 async function sha256Hex(text: string): Promise<string> {
@@ -81,56 +82,88 @@ async function logEvent(deps: Deps, row: Record<string, unknown>) {
   } catch { /* the log is best-effort */ }
 }
 
-// ---- rows (same mapping as lemon-webhook) ----------------------------------------
-function orderRow(id: string, a: any): Record<string, unknown> {
-  const item = a.first_order_item || {};
-  return {
-    ls_order_id: String(id), order_number: a.order_number ?? null, identifier: a.identifier ?? null,
-    status: a.status || "unknown", test_mode: !!a.test_mode, customer_name: a.user_name ?? null,
-    customer_email: a.user_email ?? null, product_name: item.product_name ?? null,
-    variant_name: item.variant_name ?? null, currency: a.currency ?? null, subtotal: a.subtotal ?? null,
-    tax: a.tax ?? null, total: a.total ?? null, total_usd: a.total_usd ?? null, refunded: !!a.refunded,
-    refunded_at: a.refunded_at ?? null, refunded_amount: a.refunded_amount ?? null,
-    receipt_url: a.urls?.receipt ?? null, created_at: a.created_at ?? null, updated_at: a.updated_at ?? null,
-    synced_at: new Date().toISOString(), raw: a,
-  };
+// ---- rows (same mapping as dodo-webhook) ----------------------------------------
+function orderStatus(p: any): string {
+  if (p.refund_status === "full") return "refunded";
+  if (p.refund_status === "partial") return "partial_refund";
+  if (p.status === "succeeded") return "paid";
+  return p.status || "unknown";
 }
 
-function keyRow(id: string, a: any): Record<string, unknown> {
+// The list endpoints return fewer fields than notifications, so sync only writes these
+// columns and leaves the rest (tax, settlement amount, raw) as the notification saved them.
+function listOrderRow(p: any, test: boolean, r: { amount: number; at: string | null; full: boolean } | undefined) {
+  const c = p.customer || {};
+  let status = orderStatus(p);
+  if (r && r.amount > 0 && (status === "paid" || status === "partial_refund")) status = r.full ? "refunded" : "partial_refund";
   return {
-    ls_key_id: String(id), ls_order_id: a.order_id != null ? String(a.order_id) : null,
-    key_short: a.key_short ?? null, status: a.status ?? null, disabled: !!a.disabled,
-    activation_limit: a.activation_limit ?? null, instances_count: a.instances_count ?? null,
-    test_mode: !!a.test_mode, created_at: a.created_at ?? null, updated_at: a.updated_at ?? null,
+    order_id: String(p.payment_id), status, test_mode: test, customer_id: c.customer_id ?? null,
+    customer_name: c.name ?? null, customer_email: c.email ?? null, currency: p.currency ?? null,
+    total: p.total_amount ?? null, created_at: p.created_at ?? null,
+    refunded: !!r && r.amount > 0, refunded_amount: r && r.amount > 0 ? r.amount : null, refunded_at: r?.at ?? null,
     synced_at: new Date().toISOString(),
   };
 }
 
-// ---- pulling everything from Lemon Squeezy -------------------------------------
-async function pullAll(deps: Deps, apiKey: string, resource: string): Promise<any[]> {
+function shortKey(key: unknown): string | null {
+  const k = String(key ?? "").trim();
+  return k.length > 10 ? `${k.slice(0, 4)}…${k.slice(-4)}` : null;
+}
+
+function keyRow(k: any, test: boolean): Record<string, unknown> {
+  return {
+    key_id: String(k.id), order_id: k.payment_id ?? null, key_short: shortKey(k.key), status: k.status ?? null,
+    disabled: k.status === "disabled", activation_limit: k.activations_limit ?? null,
+    instances_count: k.instances_count ?? null, product_id: k.product_id ?? null, customer_id: k.customer_id ?? null,
+    test_mode: test, created_at: k.created_at ?? null, expires_at: k.expires_at ?? null,
+    synced_at: new Date().toISOString(),
+  };
+}
+
+// ---- pulling everything from Dodo ------------------------------------------------
+async function pullAll(deps: Deps, mode: Mode, apiKey: string, resource: string): Promise<any[]> {
   const out: any[] = [];
-  let url: string | null = `${LS_API}/${resource}?page%5Bsize%5D=100`;
-  for (let page = 0; url && page < 100; page++) {
-    const res: Response = await deps.fetch(url, {
-      headers: { Accept: "application/vnd.api+json", Authorization: `Bearer ${apiKey}` },
+  for (let page = 0; page < 200; page++) {
+    const res = await deps.fetch(`${DODO_API[mode]}/${resource}?page_size=100&page_number=${page}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
     });
-    if (!res.ok) throw new Error(`Lemon Squeezy ${resource} request failed (${res.status})`);
-    const body = await res.json();
-    out.push(...(body.data || []));
-    url = body.links?.next || null;
+    if (!res.ok) throw new Error(`Dodo ${mode} ${resource} request failed (${res.status})`);
+    const items: any[] = (await res.json()).items || [];
+    out.push(...items);
+    if (items.length < 100) break;
   }
   return out;
 }
 
 async function sync(deps: Deps): Promise<string> {
-  const apiKey = deps.env("LEMON_API_KEY");
-  if (!apiKey) throw new Error("LEMON_API_KEY is not set, so there's nothing to sync from.");
-  const orders = await pullAll(deps, apiKey, "orders");
-  const keys = await pullAll(deps, apiKey, "license-keys");
-  await upsert(deps, "store_orders", orders.map((o) => orderRow(o.id, o.attributes || {})), "ls_order_id");
-  await upsert(deps, "store_license_keys", keys.map((k) => keyRow(k.id, k.attributes || {})), "ls_key_id");
-  const detail = `Copied ${orders.length} order(s) and ${keys.length} license key(s) from Lemon Squeezy.`;
-  await logEvent(deps, { event_name: "sync", outcome: "ok", detail, test_mode: false, ls_object_id: null });
+  const modes = (["test", "live"] as Mode[]).filter((m) => deps.env(m === "live" ? "DODO_API_KEY_LIVE" : "DODO_API_KEY_TEST"));
+  if (!modes.length) throw new Error("Neither DODO_API_KEY_TEST nor DODO_API_KEY_LIVE is set, so there's nothing to sync from.");
+  const parts: string[] = [];
+  for (const mode of modes) {
+    const apiKey = deps.env(mode === "live" ? "DODO_API_KEY_LIVE" : "DODO_API_KEY_TEST")!;
+    const test = mode === "test";
+    const payments = (await pullAll(deps, mode, apiKey, "payments")).filter((p) => p.status === "succeeded");
+    const refunds = (await pullAll(deps, mode, apiKey, "refunds")).filter((r) => r.status === "succeeded");
+    const keys = await pullAll(deps, mode, apiKey, "license_keys");
+    const byPayment = new Map<string, { amount: number; at: string | null; full: boolean }>();
+    for (const r of refunds) {
+      const cur = byPayment.get(r.payment_id) || { amount: 0, at: null, full: false };
+      cur.amount += r.amount || 0;
+      if (r.is_partial === false) cur.full = true;
+      if (r.created_at && (!cur.at || r.created_at > cur.at)) cur.at = r.created_at;
+      byPayment.set(r.payment_id, cur);
+    }
+    const rows = payments.map((p) => {
+      const r = byPayment.get(p.payment_id);
+      if (r && p.total_amount && r.amount >= p.total_amount) r.full = true;
+      return listOrderRow(p, test, r);
+    });
+    await upsert(deps, "store_orders", rows, "order_id");
+    await upsert(deps, "store_license_keys", keys.map((k) => keyRow(k, test)), "key_id");
+    parts.push(`${mode}: ${rows.length} order(s), ${refunds.length} refund(s), ${keys.length} license key(s)`);
+  }
+  const detail = `Copied from Dodo Payments. ${parts.join("; ")}.`;
+  await logEvent(deps, { event_name: "sync", outcome: "ok", detail, test_mode: false, object_id: null });
   return detail;
 }
 
@@ -166,7 +199,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     let note = "";
     if (body.action === "sync") note = await sync(deps);
     const [orders, keys, events] = await Promise.all([
-      select(deps, "store_orders?select=ls_order_id,order_number,identifier,status,test_mode,customer_name,customer_email,product_name,variant_name,currency,subtotal,tax,total,total_usd,refunded,refunded_at,refunded_amount,receipt_url,created_at,updated_at&order=created_at.desc&limit=2000"),
+      select(deps, "store_orders?select=order_id,status,test_mode,customer_name,customer_email,product_id,product_name,currency,tax,total,settlement_amount,settlement_currency,refunded,refunded_at,refunded_amount,created_at,updated_at&order=created_at.desc.nullslast&limit=2000"),
       select(deps, "store_license_keys?select=*&limit=5000"),
       select(deps, "store_events?select=*&order=received_at.desc&limit=200"),
     ]);

@@ -47,7 +47,7 @@ devIndi/
 │   ├── index.html          animated CSS mock-ups (capture, redact, search); no downloads yet
 │   └── icon.svg            also teased on the home page in the "Coming up" section
 ├── admin/                  sign-in, admin home, Website Analytics, Orders
-│   └── store/              NOT published (see _config.yml): Lemon Squeezy order records and automatic
+│   └── store/              NOT published (see _config.yml): Dodo Payments order records and automatic
 │                           key disabling on refund. README.md (setup), SQL, functions/ (2 Edge Functions + tests)
 ├── spendtracker/           unlisted admin tool: AI Spend Tracker prototype
 │   ├── index.html          (reached via admin/dashboard.html; data lives in IndexedDB)
