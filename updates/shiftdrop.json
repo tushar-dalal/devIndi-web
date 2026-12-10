@@ -18,6 +18,9 @@
     },
     "linux": {
       "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-linux-x86_64.tar.gz"
+    },
+    "mac-arm64": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-mac-arm64.dmg"
     }
   }
 }

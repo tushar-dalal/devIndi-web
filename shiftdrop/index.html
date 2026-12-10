@@ -119,8 +119,8 @@
                 <td>ShiftDrop-Setup.exe<small>115 MB · installer, no admin needed</small></td>
                 <td><a class="btn" href="https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-Setup.exe" data-track="download_shiftdrop_win">Download</a></td></tr>
             <tr><td>macOS · Apple Silicon<small>M1 and newer · macOS 12+</small></td>
-                <td>ShiftDrop-1.1.0-mac-arm64.dmg<small>127 MB · <span class="chip">Beta</span></small></td>
-                <td><a class="btn" href="https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.1.0/ShiftDrop-1.1.0-mac-arm64.dmg" data-track="download_shiftdrop_mac_arm">Download</a></td></tr>
+                <td>ShiftDrop-1.2.0-mac-arm64.dmg<small>106 MB · <span class="chip">Beta</span></small></td>
+                <td><a class="btn" href="https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-mac-arm64.dmg" data-track="download_shiftdrop_mac_arm">Download</a></td></tr>
             <tr><td>macOS · Intel<small>macOS 12+</small></td>
                 <td>ShiftDrop-1.2.0-mac-x86_64.dmg<small>135 MB · <span class="chip">Beta</span></small></td>
                 <td><a class="btn ghost" href="https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-mac-x86_64.dmg" data-track="download_shiftdrop_mac_intel">Download</a></td></tr>
@@ -195,13 +195,13 @@
   // Point the main Download button at the visitor's system. Every file is also listed under Download.
   (function () {
     var ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
-    var R = 'https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/', R0 = 'https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.1.0/', btn = document.getElementById('dl-primary'), label = document.getElementById('dl-label'),
+    var R = 'https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/', btn = document.getElementById('dl-primary'), label = document.getElementById('dl-label'),
         meta = document.getElementById('dl-meta');
     if (!btn) return;
     if (/Mac/i.test(plat) && !/iPhone|iPad/i.test(ua)) {
-      btn.href = R0 + 'ShiftDrop-1.1.0-mac-arm64.dmg'; btn.setAttribute('data-track', 'download_shiftdrop_mac_arm');
+      btn.href = R + 'ShiftDrop-1.2.0-mac-arm64.dmg'; btn.setAttribute('data-track', 'download_shiftdrop_mac_arm');
       label.textContent = 'Download for Mac';
-      meta.innerHTML = 'ShiftDrop-1.1.0-mac-arm64.dmg · 127 MB<br>Apple Silicon · macOS 12+ · <a href="#download">Intel Mac?</a>';
+      meta.innerHTML = 'ShiftDrop-1.2.0-mac-arm64.dmg · 106 MB<br>Apple Silicon · macOS 12+ · <a href="#download">Intel Mac?</a>';
     } else if (/Linux/i.test(plat) && !/Android/i.test(ua)) {
       btn.href = R + 'ShiftDrop-1.2.0-x86_64.AppImage'; btn.setAttribute('data-track', 'download_shiftdrop_linux');
       label.textContent = 'Download for Linux';
