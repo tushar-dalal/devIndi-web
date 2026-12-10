@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 datas, binaries, hiddenimports = [], [], []
 d, b, h = collect_all("pillow_heif")

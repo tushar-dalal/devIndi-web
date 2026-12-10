@@ -7,23 +7,27 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
+import time
 import traceback
 from pathlib import Path
 
 from PySide6.QtCore import (QBuffer, QDir, QIODevice, QLockFile, QObject, QPoint, QRunnable, QSettings, Qt,
-                            QThreadPool, QTimer, Signal)
-from PySide6.QtGui import QAction, QColor, QCursor, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+                            QThreadPool, QTimer, QUrl, Signal)
+from PySide6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter,
+                           QPen, QPixmap)
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QProgressDialog, QSystemTrayIcon
 
 from . import converters as conv
 from . import plat
+from . import updates
 from .dock import DockWindow
 from .editors import open_editor
 from .toast import Toast
 from .wheel import WheelWindow
 
 APP_NAME = "ShiftDrop"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 DATA_DIR = plat.data_dir()
 logging.basicConfig(filename=DATA_DIR / "shiftdrop.log", level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -158,6 +162,10 @@ def make_icon(size: int = 64) -> QIcon:
 
 
 class ShiftDropApp(QObject):
+    update_checked = Signal(object, bool)   # Update / None / Exception, manual?
+    update_progress = Signal(int, int)      # bytes done, bytes total (0 = unknown)
+    update_downloaded = Signal(object)      # installer path / Exception
+
     def __init__(self, qapp: QApplication):
         super().__init__()
         self.qapp = qapp
@@ -180,6 +188,20 @@ class ShiftDropApp(QObject):
         if self.show_dock and self.enabled:
             self.dock.show()
         self._build_tray()
+        # Look for a newer version about once a day (see updates.py).
+        self._update = None
+        self._update_action: QAction | None = None
+        self._update_told = ""
+        self._update_msg_at = 0.0
+        self._update_dialog: QProgressDialog | None = None
+        self._update_cancel = threading.Event()
+        self.update_checked.connect(self._update_result)
+        self.update_progress.connect(self._update_progress)
+        self.update_downloaded.connect(self._update_downloaded)
+        self.tray.messageClicked.connect(self._tray_message_clicked)
+        self._update_timer = QTimer(self, interval=3 * 3600 * 1000, timeout=self.check_for_updates)
+        self._update_timer.start()
+        QTimer.singleShot(90000, self.check_for_updates)
 
     def _dock_entered(self, pos: QPoint):
         if not self.enabled or (self.wheel.isVisible() and not self.wheel.probing):
@@ -220,6 +242,12 @@ class ShiftDropApp(QObject):
             self.act_menu.toggled.connect(self._toggle_linux_menu)
             menu.addAction(self.act_menu)
         menu.addSeparator()
+        self.act_updates = QAction("Check for updates automatically", menu, checkable=True,
+                                   checked=self.settings.value("update_check", True, bool))
+        self.act_updates.toggled.connect(lambda v: self.settings.setValue("update_check", v))
+        menu.addAction(self.act_updates)
+        menu.addAction("Check for updates now…", lambda: self.check_for_updates(manual=True))
+        menu.addSeparator()
         menu.addAction("How to use", self.show_help)
         menu.addAction("Open log folder", lambda: plat.open_folder(DATA_DIR))
         menu.addSeparator()
@@ -228,6 +256,135 @@ class ShiftDropApp(QObject):
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: self.show_help() if r == QSystemTrayIcon.DoubleClick else None)
         self.tray.show()
+
+    # ---------------------------------------------------------------- updates
+    def check_for_updates(self, manual: bool = False):
+        """Ask devindi.in whether a newer ShiftDrop is out (in the background)."""
+        last = float(self.settings.value("update_last_check", 0.0) or 0.0)
+        if not manual and (not self.settings.value("update_check", True, bool) or not updates.due(last)):
+            return
+
+        def work():
+            try:
+                res = updates.check("shiftdrop", VERSION)
+            except Exception as e:  # offline, or the site is down: try again later
+                res = e
+            self.update_checked.emit(res, manual)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_result(self, res, manual: bool):
+        if isinstance(res, Exception):
+            log.info("Update check failed: %s", res)
+            if manual:
+                QMessageBox.warning(None, APP_NAME, str(res) if isinstance(res, ConnectionError)
+                                    else "Couldn't check for updates. Try again later.")
+            return
+        self.settings.setValue("update_last_check", time.time())
+        if res is None:
+            if manual:
+                QMessageBox.information(None, APP_NAME, f"You have the latest version of ShiftDrop ({VERSION}).")
+            return
+        log.info("ShiftDrop %s is available", res.version)
+        self._update = res
+        if self._update_action is None:
+            self._update_action = QAction(self.menu, triggered=self.show_update)
+            after_head = self.menu.actions()[1] if len(self.menu.actions()) > 1 else None
+            self.menu.insertAction(after_head, self._update_action)
+        self._update_action.setText(f"Update to ShiftDrop {res.version}…")
+        if manual:
+            self.show_update()
+        elif res.version != self.settings.value("update_skip", "", str) and self._update_told != res.version:
+            self._update_told = res.version
+            self._update_msg_at = time.monotonic()
+            self.tray.showMessage(f"ShiftDrop {res.version} is available", "Click here to update.",
+                                  make_icon(), 12000)
+
+    def _tray_message_clicked(self):
+        if self._update is not None and time.monotonic() - self._update_msg_at < 30:
+            self.show_update()
+
+    def show_update(self):
+        up = self._update
+        if up is None or self._update_dialog is not None:
+            return
+        box = QMessageBox()
+        box.setWindowTitle("ShiftDrop update")
+        box.setWindowIcon(make_icon())
+        box.setIcon(QMessageBox.Information)
+        box.setText(f"<b>ShiftDrop {up.version} is available.</b> You have {VERSION}.")
+        detail = (up.notes + "\n\n") if up.notes else ""
+        detail += ("ShiftDrop will close while the update installs. Your settings are kept." if up.install
+                   else "The download opens in your browser. Install it over this version; your settings are kept.")
+        box.setInformativeText(detail)
+        now = box.addButton("Update now" if up.install else "Download", QMessageBox.AcceptRole)
+        box.addButton("Later", QMessageBox.RejectRole)
+        skip = box.addButton("Skip this version", QMessageBox.ActionRole)
+        box.setDefaultButton(now)
+        plat.bring_to_front(box)
+        box.exec()
+        if box.clickedButton() is skip:
+            self.settings.setValue("update_skip", up.version)
+        elif box.clickedButton() is now:
+            if up.install:
+                self._download_update(up)
+            else:
+                QDesktopServices.openUrl(QUrl(up.url))
+
+    def _download_update(self, up):
+        dlg = QProgressDialog(f"Downloading ShiftDrop {up.version}…", "Cancel", 0, 100)
+        dlg.setWindowTitle("ShiftDrop update")
+        dlg.setWindowIcon(make_icon())
+        dlg.setMinimumDuration(0)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        dlg.setValue(0)
+        self._update_cancel = cancel = threading.Event()
+        dlg.canceled.connect(cancel.set)
+        self._update_dialog = dlg
+        dlg.show()
+
+        def progress(done, total):
+            self.update_progress.emit(done, total)
+            return not cancel.is_set()
+
+        def work():
+            try:
+                self.update_downloaded.emit(updates.download(up, "shiftdrop", VERSION, progress=progress))
+            except Exception as e:
+                self.update_downloaded.emit(e)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_progress(self, done: int, total: int):
+        dlg = self._update_dialog
+        if dlg is None:
+            return
+        if total:
+            dlg.setRange(0, 100)
+            dlg.setValue(min(99, done * 100 // total))
+        else:
+            dlg.setRange(0, 0)
+
+    def _update_downloaded(self, res):
+        if self._update_dialog is not None:
+            self._update_dialog.close()
+            self._update_dialog = None
+        if isinstance(res, Exception):
+            if self._update_cancel.is_set():
+                return
+            log.warning("Update download failed: %s", res)
+            msg = str(res) if isinstance(res, (updates.UpdateError, ConnectionError)) else \
+                "The update couldn't be downloaded. Try again later."
+            QMessageBox.warning(None, "ShiftDrop update", msg)
+            return
+        try:
+            updates.run_installer(res)
+        except (OSError, updates.UpdateError) as e:
+            QMessageBox.warning(None, "ShiftDrop update", f"The installer couldn't be started: {e}")
+            return
+        log.info("Started the update installer; quitting")
+        self.qapp.quit()
 
     def _toggle_enabled(self, on):
         self._set("enabled", on)

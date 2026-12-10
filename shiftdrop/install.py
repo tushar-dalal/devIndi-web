@@ -12,7 +12,7 @@ import winreg
 from pathlib import Path
 
 APP_NAME = "ShiftDrop"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PUBLISHER = "Tushar Dalal"
 EXE_NAME = "ShiftDrop.exe"
 UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_NAME}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package dist/ShiftDrop (PyInstaller folder) as an AppImage and a .tar.gz.
 set -euo pipefail
-VERSION="${1:-1.1.0}"
+VERSION="${1:-1.2.0}"
 ARCH=x86_64
 
 rm -rf AppDir
