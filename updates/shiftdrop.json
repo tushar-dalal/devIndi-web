@@ -9,6 +9,15 @@
       "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-Setup.exe",
       "sha256": "cdc0a9a6c587733a33dd6c7f84d1c0ecefd9618e9d269f495767f9dec31fa3e9",
       "install": true
+    },
+    "mac-x64": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-mac-x86_64.dmg"
+    },
+    "linux-appimage": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-x86_64.AppImage"
+    },
+    "linux": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-1.2.0-linux-x86_64.tar.gz"
     }
   }
 }
