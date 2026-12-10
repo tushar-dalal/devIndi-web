@@ -1,5 +1,6 @@
 # GitHub Pages (Jekyll) settings.
 # Admin-only setup files: kept in the repo, but never published on devindi.in.
 exclude:
+  - updates/README.md
   - admin/store
   - README.md

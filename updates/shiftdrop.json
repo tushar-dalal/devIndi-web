@@ -1,0 +1,14 @@
+{
+  "app": "shiftdrop",
+  "version": "1.2.0",
+  "released": "2026-12-10",
+  "notes": "ShiftDrop now checks for updates and can install them in one click.",
+  "page": "https://devindi.in/shiftdrop/",
+  "downloads": {
+    "windows": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shiftdrop-v1.2.0/ShiftDrop-Setup.exe",
+      "sha256": "cdc0a9a6c587733a33dd6c7f84d1c0ecefd9618e9d269f495767f9dec31fa3e9",
+      "install": true
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "app": "sliptide",
+  "version": "1.2.0",
+  "released": "2026-12-10",
+  "notes": "SlipTide now checks for updates and can install them in one click.",
+  "page": "https://devindi.in/sliptide/",
+  "downloads": {
+    "windows": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/sliptide-v1.2.0/SlipTide-Setup-1.2.0.exe",
+      "sha256": "ec624ebb555c2af88b9ada966e44bf3ec14933eb92c550373dc30fe97b27684d",
+      "install": true
+    },
+    "windows-portable": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/sliptide-v1.2.0/SlipTide-Portable-1.2.0.exe"
+    }
+  }
+}

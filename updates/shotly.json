@@ -1,0 +1,14 @@
+{
+  "app": "shotly",
+  "version": "1.0.1",
+  "released": "2026-12-10",
+  "notes": "Shotly now checks for updates and can install them in one click.",
+  "page": "https://devindi.in/shotly/",
+  "downloads": {
+    "windows": {
+      "url": "https://github.com/tushar-dalal/devIndi-web/releases/download/shotly-v1.0.1/Shotly-Setup.exe",
+      "sha256": "221a2411d1cc01ef87cac157c9167a3ac2cb33387813dc534e9ab7fa708b5806",
+      "install": true
+    }
+  }
+}

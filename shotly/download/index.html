@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Downloading Shotly · devIndi</title>
+<link rel="icon" type="image/svg+xml" href="../icon.svg">
+<link rel="stylesheet" href="../../assets/site.css?v=20261031">
+<!--
+  The one permanent download link for Shotly (used in Dodo's receipt emails).
+  It sends the buyer to whatever installer /updates/shotly.json lists, so a new
+  release only needs that feed changed. The installer itself is useless without
+  a purchased license key.
+-->
+</head>
+<body>
+<main class="wrap" style="padding:clamp(64px,10vw,140px) 0;max-width:640px">
+  <p class="label">Shotly for Windows</p>
+  <h1 id="title" style="font-weight:500;letter-spacing:-0.03em">Your download is starting…</h1>
+  <p id="msg" style="color:var(--mute)">If nothing happens in a few seconds, <a id="manual" href="https://github.com/tushar-dalal/devIndi-web/releases/download/shotly-v1.0.1/Shotly-Setup.exe">click here to download Shotly</a>.</p>
+  <p style="color:var(--mute)">Run <strong>Shotly-Setup.exe</strong>, then paste the license key from your receipt email. If Windows shows “Windows protected your PC”, click <strong>More info → Run anyway</strong>.</p>
+  <p style="color:var(--faint)"><a href="../">Back to Shotly</a> · <a href="mailto:reach@devindi.in">reach@devindi.in</a></p>
+</main>
+<script>
+  (function () {
+    var ALLOWED = 'https://github.com/tushar-dalal/devIndi-web/releases/download/';
+    var manual = document.getElementById('manual');
+    fetch('/updates/shotly.json', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (f) {
+        var url = f && f.downloads && f.downloads.windows && f.downloads.windows.url;
+        if (typeof url === 'string' && url.indexOf(ALLOWED) === 0) {
+          manual.href = url;
+          document.getElementById('title').textContent = 'Downloading Shotly ' + f.version + '…';
+        }
+      })
+      .catch(function () {})
+      .then(function () { window.location.href = manual.href; });
+  })();
+</script>
+</body>
+</html>
